@@ -1,0 +1,16 @@
+name: test
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  panel:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: panel } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/a" -w /a composer:2 sh -c "composer install --no-interaction --ignore-platform-reqs && composer audit && php artisan test"
+  executor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg DEV=1 -t executor executor
+      - run: docker run --rm --tmpfs /tmp executor pytest -q -p no:cacheprovider tests

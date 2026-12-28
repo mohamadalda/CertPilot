@@ -1,0 +1,9 @@
+# Ubuntu 26.04: sudo bawaannya sudo-rs, dengan bentuk permintaan password yang berbeda
+FROM ubuntu:26.04
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server sudo sudo-rs python3 openssl procps iproute2 \
+    tini nginx && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/sshd && useradd -m -s /bin/bash deploy \
+    && echo 'deploy ALL=(ALL) ALL' > /etc/sudoers.d/lab && chmod 440 /etc/sudoers.d/lab \
+    && echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config && sudo --version 2>&1 | grep -q sudo-rs
+COPY start.sh /start.sh
+ENTRYPOINT ["tini", "-g", "--", "bash", "/start.sh"]

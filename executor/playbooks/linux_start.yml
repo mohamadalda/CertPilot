@@ -1,0 +1,27 @@
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: Buat direktori stage
+      ansible.builtin.tempfile:
+        state: directory
+        path: /tmp
+        prefix: ssl-stage-
+      register: stage
+    - name: Kirim dan mulai transaksi
+      block:
+        - name: Salin berkas
+          ansible.builtin.copy:
+            src: "{{ work }}/stage-{{ item }}"
+            dest: "{{ stage.path }}/{{ item }}"
+            mode: "0600"
+          loop: "{{ names }}"
+          no_log: true
+        - name: result
+          ansible.builtin.command:
+            argv: "{{ (is_root | ternary([], ['sudo', '-n'])) + ['/usr/local/sbin/ssl-txn', 'start', stage.path] }}"
+          failed_when: false
+      always:
+        - name: Hapus stage
+          ansible.builtin.file:
+            path: "{{ stage.path }}"
+            state: absent

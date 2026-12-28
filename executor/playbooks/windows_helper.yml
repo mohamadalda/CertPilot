@@ -1,0 +1,8 @@
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: result
+      ansible.windows.win_command:
+        argv: "{{ ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\ProgramData\\SslUpdater\\ssl-txn.ps1'] + helper_args }}"
+      changed_when: false
+      failed_when: false

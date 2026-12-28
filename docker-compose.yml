@@ -1,0 +1,138 @@
+name: certpilot   # bisa diganti lewat COMPOSE_PROJECT_NAME di .env
+x-log: &log { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+x-panel: &panel
+  logging: *log
+  mem_limit: 512m
+  image: certpilot/panel:${VERSION:-1.0.0}
+  restart: unless-stopped
+  env_file: .env
+  environment: &env
+    APP_ENV: production
+    APP_URL: ${APP_URL:-https://${PANEL_HOST:-localhost}:${PANEL_PORT:-8443}}
+    APP_DEBUG: "false"
+    APP_LOCALE: id
+    LOG_CHANNEL: stderr
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_DATABASE: ssl_updater
+    DB_USERNAME: ssl_updater
+    REDIS_CLIENT: predis
+    REDIS_HOST: redis
+    REDIS_PASSWORD_FILE: /run/secrets/redis_password
+    QUEUE_CONNECTION: redis
+    REDIS_QUEUE_RETRY_AFTER: "2700"   # harus lebih lama dari timeout job deployment (2100 detik)
+    CACHE_STORE: redis
+    SESSION_DRIVER: redis
+    SESSION_ENCRYPT: "true"
+    SESSION_SECURE_COOKIE: "true"
+    EXECUTOR_URL: http://executor:8000
+    APP_KEY_FILE: /run/secrets/app_key
+    DB_PASSWORD_FILE: /run/secrets/db_password
+    MASTER_KEY_FILE: /run/secrets/master_key
+    EXECUTOR_TOKEN_FILE: /run/secrets/executor_token
+  secrets: [app_key, master_key, executor_token, db_password, redis_password]
+  networks: [data, backend, outside]
+  security_opt: ["no-new-privileges:true"]
+  depends_on:
+    mysql: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  web:
+    image: certpilot/web:${VERSION:-1.0.0}
+    build: { context: ./panel, target: web }
+    logging: *log
+    mem_limit: 128m
+    restart: unless-stopped
+    ports: ["${PANEL_BIND:-0.0.0.0}:${PANEL_PORT:-8443}:8443"]
+    secrets: [panel_crt, panel_key]
+    networks: [backend, outside]
+    depends_on: [app]
+  app:
+    <<: *panel
+    build: { context: ./panel, target: app }
+    environment: { <<: *env, RUN_MIGRATIONS: "1" }
+    healthcheck: { test: ["CMD-SHELL", "nc -z 127.0.0.1 9000"], interval: 5s, retries: 30 }
+  worker-deploy:
+    <<: *panel
+    command: [php, artisan, "queue:work", "--queue=deployments", "--timeout=2100", "--tries=1", "--sleep=1", "--max-time=3600"]
+    stop_grace_period: 10m
+    deploy: { replicas: "${DEPLOY_WORKERS:-4}" }
+    depends_on: { app: { condition: service_healthy } }
+  worker:
+    <<: *panel
+    command: [php, artisan, "queue:work", "--queue=default,ai", "--timeout=600", "--tries=1", "--sleep=2", "--max-time=3600"]
+    deploy: { replicas: 2 }
+    depends_on: { app: { condition: service_healthy } }
+  scheduler:
+    <<: *panel
+    command: [php, artisan, "schedule:work"]
+    depends_on: { app: { condition: service_healthy } }
+  executor:
+    image: certpilot/executor:${VERSION:-1.0.0}
+    build: ./executor
+    logging: *log
+    mem_limit: 1g
+    restart: unless-stopped
+    environment: { EXECUTOR_TOKEN_FILE: /run/secrets/executor_token }
+    secrets: [executor_token]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]   # rahasia sementara tidak pernah menyentuh disk
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 10m
+    networks: [backend, outside]
+  mysql:
+    image: mysql:8.4
+    logging: *log
+    mem_limit: 1g
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ssl_updater
+      MYSQL_USER: ssl_updater
+      MYSQL_PASSWORD_FILE: /run/secrets/db_password
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    secrets: [db_password]
+    volumes: [mysql:/var/lib/mysql]
+    networks: [data]
+    healthcheck: { test: ["CMD-SHELL", "mysql -h127.0.0.1 -ussl_updater -p$$(cat /run/secrets/db_password) -e 'select 1' ssl_updater"], interval: 5s, retries: 40 }
+  redis:
+    image: redis:7-alpine
+    logging: *log
+    mem_limit: 256m
+    restart: unless-stopped
+    # Password lewat stdin supaya tidak terlihat di daftar proses
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh redis-server - <<CONF
+        appendonly yes
+        maxmemory-policy noeviction
+        requirepass $$(cat /run/secrets/redis_password)
+        CONF
+    secrets: [redis_password]
+    volumes: [redis:/data]
+    networks: [data]
+    healthcheck: { test: [CMD-SHELL, 'REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli ping | grep -q PONG'], interval: 5s, retries: 20 }
+  ollama:
+    image: ollama/ollama:${OLLAMA_VERSION:-latest}
+    profiles: [ai]
+    logging: *log
+    restart: unless-stopped
+    volumes: [ollama:/root/.ollama]
+    networks: [backend, outside]
+
+networks:
+  data: { internal: true }      # MySQL dan Redis, hanya untuk panel
+  backend: { internal: true }
+  outside: {}
+volumes: { mysql: {}, redis: {}, ollama: {} }
+secrets:
+  app_key: { file: ./secrets/app_key }
+  master_key: { file: ./secrets/master_key }
+  executor_token: { file: ./secrets/executor_token }
+  db_password: { file: ./secrets/db_password }
+  redis_password: { file: ./secrets/redis_password }
+  panel_crt: { file: ./secrets/panel.crt }
+  panel_key: { file: ./secrets/panel.key }

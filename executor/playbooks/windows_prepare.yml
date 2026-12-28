@@ -1,0 +1,39 @@
+- hosts: all
+  gather_facts: false
+  vars:
+    root: C:\ProgramData\SslUpdater
+  tasks:
+    # Pengguna biasa bisa membuat folder di C:\ProgramData lebih dulu lalu tetap menjadi pemiliknya
+    - name: Pastikan direktori kerja bukan buatan pengguna lain
+      ansible.windows.win_shell: |
+        if (Test-Path -LiteralPath '{{ root }}') {
+          $sid = (Get-Acl -LiteralPath '{{ root }}').GetOwner([Security.Principal.SecurityIdentifier]).Value
+          $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          if (@('S-1-5-18', 'S-1-5-32-544', $me) -notcontains $sid) { throw "{{ root }} dimiliki $sid. Periksa lalu hapus folder itu" }
+        }
+      changed_when: false
+    - name: Buat direktori kerja
+      ansible.windows.win_file:
+        path: "{{ item }}"
+        state: directory
+      loop: ["{{ root }}", "{{ root }}\\custom.d", "{{ root }}\\txn", "{{ root }}\\backup"]
+    - name: Batasi akses ke SYSTEM dan Administrators
+      ansible.windows.win_command:
+        argv: [icacls, "{{ root }}", "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"]
+      changed_when: false
+    - name: Pasang helper
+      ansible.windows.win_copy:
+        src: "{{ helpers }}/ssl-txn.ps1"
+        dest: "{{ root }}\\ssl-txn.ps1"
+    - name: Bersihkan template lama
+      ansible.windows.win_shell: Remove-Item '{{ root }}\custom.d\*.json' -Force -ErrorAction SilentlyContinue
+      changed_when: false
+    - name: Pasang template kustom
+      ansible.windows.win_copy:
+        src: "{{ work }}/template-{{ item }}.json"
+        dest: "{{ root }}\\custom.d\\{{ item }}.json"
+      loop: "{{ templates }}"
+    - name: result
+      ansible.windows.win_command:
+        argv: [powershell.exe, -NoProfile, -NonInteractive, -ExecutionPolicy, Bypass, -File, "{{ root }}\\ssl-txn.ps1", version]
+      changed_when: false

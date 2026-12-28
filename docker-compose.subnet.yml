@@ -1,0 +1,5 @@
+# Dipakai lewat COMPOSE_FILE di .env bila jaringan Docker bentrok dengan jaringan kantor
+networks:
+  data: { ipam: { config: [{ subnet: "${SUBNET_DATA:?isi SUBNET_DATA di .env}" }] } }
+  backend: { ipam: { config: [{ subnet: "${SUBNET_BACKEND:?isi SUBNET_BACKEND di .env}" }] } }
+  outside: { ipam: { config: [{ subnet: "${SUBNET_OUTSIDE:?isi SUBNET_OUTSIDE di .env}" }] } }

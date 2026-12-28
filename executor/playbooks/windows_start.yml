@@ -1,0 +1,26 @@
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: Buat direktori stage
+      ansible.windows.win_tempfile:
+        state: directory
+        path: C:\ProgramData\SslUpdater
+        prefix: stage-
+      register: stage
+    - name: Kirim dan mulai transaksi
+      block:
+        - name: Salin berkas
+          ansible.windows.win_copy:
+            src: "{{ work }}/stage-{{ item }}"
+            dest: "{{ stage.path }}\\{{ item }}"
+          loop: "{{ names }}"
+          no_log: true
+        - name: result
+          ansible.windows.win_command:
+            argv: "{{ ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\ProgramData\\SslUpdater\\ssl-txn.ps1', 'start', stage.path] }}"
+          failed_when: false
+      always:
+        - name: Hapus stage
+          ansible.windows.win_file:
+            path: "{{ stage.path }}"
+            state: absent

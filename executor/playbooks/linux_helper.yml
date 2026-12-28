@@ -1,0 +1,10 @@
+# Memanggil helper; satu-satunya perintah yang butuh sudo.
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: result
+      ansible.builtin.command:
+        argv: "{{ (is_root | ternary([], ['sudo', '-n'])) + ['/usr/local/sbin/ssl-txn'] + helper_args }}"
+      register: r
+      changed_when: false
+      failed_when: false

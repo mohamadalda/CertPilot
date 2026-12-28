@@ -1,0 +1,57 @@
+# Dijalankan sekali per server (dan saat template kustom berubah) dengan sudo penuh.
+- hosts: all
+  gather_facts: false
+  become: "{{ not is_root }}"
+  vars:
+    helper: /usr/local/sbin/ssl-txn
+  tasks:
+    - name: Baca lokasi Python
+      ansible.builtin.setup:
+        gather_subset: ["!all", "python"]
+    - name: Buat direktori kerja
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop: [/var/lib/ssl-updater, /var/backups/ssl-updater, /etc/ssl-updater, /etc/ssl-updater/custom.d]
+    - name: Pasang helper
+      ansible.builtin.copy:
+        content: "#!{{ ansible_facts.python.executable }} -I\n{{ lookup('ansible.builtin.file', helpers + '/ssl-txn.py').split('\n', 1)[1] }}\n"
+        dest: "{{ helper }}"
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Pasang template kustom
+      ansible.builtin.copy:
+        src: "{{ work }}/template-{{ item }}.json"
+        dest: "/etc/ssl-updater/custom.d/{{ item }}.json"
+        owner: root
+        group: root
+        mode: "0600"
+      loop: "{{ templates }}"
+    - name: Daftar template terpasang
+      ansible.builtin.find:
+        paths: /etc/ssl-updater/custom.d
+        patterns: "*.json"
+      register: installed
+    - name: Hapus template yang tidak dipakai lagi
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ installed.files | map(attribute='path') | list }}"
+      when: (item | basename | splitext | first) not in templates
+    - name: Batasi sudo ke helper saja
+      ansible.builtin.copy:
+        content: "{{ ansible_user }} ALL=(root) NOPASSWD: {{ helper }}\n"
+        dest: /etc/sudoers.d/ssl-updater
+        owner: root
+        group: root
+        mode: "0440"
+        validate: "visudo -cf %s"
+      when: not is_root
+    - name: result
+      ansible.builtin.command:
+        argv: ["{{ helper }}", version]
+      changed_when: false

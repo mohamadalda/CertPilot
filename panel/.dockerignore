@@ -1,0 +1,9 @@
+node_modules
+vendor
+public/vendor
+.env
+storage/logs/*
+storage/framework/views/*
+bootstrap/cache/*.php
+database/*.sqlite
+tests

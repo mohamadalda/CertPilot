@@ -1,0 +1,32 @@
+# Lab uji: service sungguhan untuk menguji pasang, gagal tes, rollback, dan koneksi putus.
+# Dijalankan lewat run-tests.sh, yang membuat password acak di lab/.env.
+name: ssl-lab
+x-target: &target
+  build: ./target
+  image: ssl-lab-target
+  environment: &pw { LAB_PASSWORD: "${LAB_PASSWORD:?jalankan lab/run-tests.sh}" }
+services:
+  nginx: { <<: *target, command: [nginx] }
+  apache: { <<: *target, command: [apache] }
+  haproxy: { <<: *target, command: [haproxy] }
+  tomcat: { <<: *target, command: [tomcat] }
+  sudors: { build: { context: ./target, dockerfile: Dockerfile.sudo-rs }, environment: *pw, command: [nginx] }
+  dockerhost:
+    build: ./dind
+    privileged: true
+    environment: *pw
+    volumes: [docker-data:/var/lib/docker]
+  tests:
+    build: { context: ../executor, args: { DEV: "1" } }
+    image: ssl-executor:dev
+    environment: *pw
+    volumes: ["../executor:/srv:ro"]
+    tmpfs: ["/tmp:mode=1777"]
+    command: [pytest, -q, -p, no:cacheprovider, tests]
+    profiles: [test]
+  pwsh:
+    build: ./pwsh
+    volumes: ["../executor/helpers:/helpers:ro"]
+    profiles: [test]
+volumes:
+  docker-data:
