@@ -53,7 +53,7 @@ class ServerController extends Controller
             // Tidak boleh diawali '-' karena dipakai sebagai argumen ssh
             'host' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$/', Rule::unique('servers')->where('port', $r->input('port'))->ignore($s)],
             'port' => 'required|integer|between:1,65535', 'os' => 'required|in:linux,windows', 'credential_id' => 'required|exists:credentials,id',
-            'verify_mode' => 'required|in:executor,target', 'winrm_transport' => 'required|in:ntlm,basic,credssp', 'groups' => 'array', 'groups.*' => 'exists:server_groups,id']);
+            'verify_mode' => 'required|in:executor,target', 'winrm_transport' => 'required|in:ntlm,basic', 'groups' => 'array', 'groups.*' => 'exists:server_groups,id']);
         if ($d['os'] === 'windows' && Credential::find($d['credential_id'])->type === 'key') {
             abort(response()->json(['message' => 'Server Windows memerlukan credential berjenis password'], 422));
         }

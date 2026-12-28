@@ -313,6 +313,20 @@ class PanelTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_credssp_is_gone_and_old_rows_use_ntlm(): void
+    {
+        $s = $this->server('w1');
+        $in = ['name' => 'w1', 'host' => 'w1.test', 'port' => 5986, 'os' => 'windows', 'credential_id' => $s->credential_id, 'verify_mode' => 'executor'];
+        $this->as('admin')->putJson("/servers/{$s->id}", $in + ['winrm_transport' => 'credssp'])->assertStatus(422);
+        foreach (['basic', 'ntlm'] as $t) {
+            $this->putJson("/servers/{$s->id}", $in + ['winrm_transport' => $t])->assertOk();
+        }
+        $this->get('/servers')->assertOk()->assertDontSee('credssp', false);
+        DB::table('servers')->update(['winrm_transport' => 'credssp']);
+        (require database_path('migrations/2026_12_29_000000_replace_credssp_with_ntlm.php'))->up();
+        $this->assertSame('ntlm', $s->fresh()->winrm_transport);
+    }
+
     public function test_template_requires_review_and_marks_servers_stale(): void
     {
         $s = $this->server('s1');
