@@ -7,7 +7,7 @@ sesi WinRM, dan perubahan dikembalikan bila tidak dikonfirmasi. Kompatibel Power
 param([Parameter(Position = 0)][string]$Command, [Parameter(Position = 1)][string]$Arg)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.1.0'
+$Version = '1.1.1'
 $Root = if ($env:SSL_TXN_ROOT) { $env:SSL_TXN_ROOT } else { Join-Path $env:ProgramData 'SslUpdater' }
 $OnWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
 $Material = @{ fullchain = 'fullchain.pem'; cert = 'cert.pem'; chain = 'chain.pem'; key = 'key.pem'; bundle = 'bundle.pem' }
@@ -206,6 +206,10 @@ function Find-Nginx {
 }
 
 # ------------------------------------------------------------- apache
+function Get-ServerName([string]$v) {
+    # ServerName boleh memuat skema dan port, dan sering ditulis seperti URL
+    (($v -replace '^https?://', '') -split '/')[0] -replace ':\d+$', ''
+}
 function Add-ApacheSites($svc, $texts, [string]$root) {
     $def = @{ SRVROOT = $root }
     foreach ($t in $texts) {
@@ -236,7 +240,7 @@ function Add-ApacheSites($svc, $texts, [string]$root) {
             $d = $w[0].ToLower()
             if ($d -eq 'define' -and $w.Count -gt 2) { $def[$w[1]] = $w[2] }
             elseif ($d -eq 'serverroot') { $root = $w[1] }
-            elseif ($cur -and @('servername', 'serveralias') -contains $d) { $cur.names += @($w | Select-Object -Skip 1 | ForEach-Object { $_ -replace ':\d+$', '' }) }
+            elseif ($cur -and @('servername', 'serveralias') -contains $d) { $cur.names += @($w | Select-Object -Skip 1 | ForEach-Object { Get-ServerName $_ }) }
             elseif ($cur -and $d -like 'ssl*') { $cur.d[$d] = $w[1] }
         }
     }
@@ -478,6 +482,14 @@ function Resolve-Work($plan) {
     Add-Step 'resolve' 'ok' "$($work.Count) service cocok"
     , $work
 }
+function Assert-Running($work) {
+    # Service mati tidak bisa memuat sertifikat baru; port-nya mungkin dilayani proses lain di luar service
+    foreach ($w in $work) {
+        if (-not $w.svc.service) { continue }
+        $st = (Get-Service -Name $w.svc.service).Status
+        if ($st -ne 'Running') { throw "Service $($w.svc.service) tidak berjalan (status: $st). Bila web tetap terbuka, berarti dilayani program lain, misalnya Apache dari XAMPP Control Panel. Hentikan program itu, nyalakan service, lalu ulangi" }
+    }
+}
 function Test-Config($work) {
     foreach ($w in $work) {
         $r = if ($w.svc.test) { & $w.svc.test } else { @{ rc = 0; out = '' } }
@@ -558,6 +570,7 @@ function Invoke-Txn([string]$id) {
     try {
         $work = Resolve-Work $plan
         Add-Step 'precheck' 'running' 'Memeriksa kondisi awal'
+        Assert-Running $work
         Test-Config $work
         $base = @{}
         foreach ($w in $work) { foreach ($v in $w.verify) {

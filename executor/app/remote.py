@@ -17,7 +17,7 @@ from . import certs
 from .redact import redact
 
 BASE = Path(__file__).resolve().parent.parent
-HELPER_VERSION = "1.1.0"
+HELPER_VERSION = "1.1.1"
 FORKS_ENV = {
     "ANSIBLE_BECOME_PLUGINS": str(BASE / "plugins" / "become"),
     "ANSIBLE_STDOUT_CALLBACK": "ansible.posix.json",

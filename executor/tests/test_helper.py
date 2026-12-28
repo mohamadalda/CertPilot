@@ -78,3 +78,8 @@ def test_only_certificate_files_are_replaced():
     for role, bad in (("fullchain", b"root:x:0:0::/root:/bin/sh\n"), ("key", CERT), ("keystore", b"PK"), ("chain", b"x")):
         with pytest.raises(txn.TxnError):
             txn.check_current("/x", role, bad)
+
+
+@pytest.mark.parametrize("v", ["https://a.test/", "https://a.test:443", "HTTPS://a.test:443/x", "a.test:443", "a.test"])
+def test_server_name_written_as_url(v):
+    assert txn.server_name(v) == "a.test"

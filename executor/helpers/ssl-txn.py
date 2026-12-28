@@ -28,7 +28,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 STATE = os.environ.get("SSL_TXN_STATE", "/var/lib/ssl-updater")
 BACKUP = os.environ.get("SSL_TXN_BACKUP", "/var/backups/ssl-updater")
 CUSTOM = os.environ.get("SSL_TXN_CUSTOM", "/etc/ssl-updater/custom.d")
@@ -558,6 +558,11 @@ def detect_nginx(container=None):
 
 # ---------------------------------------------------------------- apache
 
+def server_name(v):
+    # ServerName boleh memuat skema dan port, dan sering ditulis seperti URL
+    return re.sub(r":\d+$", "", re.sub(r"(?i)^https?://", "", v).split("/")[0])
+
+
 def detect_apache(container=None):
     svc = Service("apache", container=container)
     names = ["httpd", "apache2ctl", "apachectl"] if container else ["apache2ctl", "apachectl", "httpd"]
@@ -619,7 +624,7 @@ def detect_apache(container=None):
             elif d == "listen" and len(w) > 1:
                 listen.append(w[1])
             elif d in ("servername", "serveralias") and cur is not None:
-                cur["names"] += [re.sub(r"^https?://|:\d+$", "", x) for x in w[1:]]
+                cur["names"] += [server_name(x) for x in w[1:]]
             elif d.startswith("ssl") and len(w) > 1:
                 (cur["d"] if cur is not None else base_ssl).setdefault(d, []).append(w[1])
     for vh in vhosts:

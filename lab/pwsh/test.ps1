@@ -43,4 +43,18 @@ Check 'pemulihan dari backup' ($s.state -eq 'committed' -and (Live) -eq $old)
 if ($s.state -ne 'committed') { $s | ConvertTo-Json -Depth 6 }
 $r = & pwsh -NoProfile -File $h status '../x' | ConvertFrom-Json
 Check 'id tidak sah ditolak' ([bool]$r.error)
+# Fungsi diuji langsung karena service Windows tidak ada di container ini
+$ast = [Management.Automation.Language.Parser]::ParseFile($h, [ref]$null, [ref]$null)
+$ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and @('Get-ServerName', 'Assert-Running') -contains $n.Name }, $true) | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }
+$bad = @('https://a.test/', 'https://a.test:443', 'HTTPS://a.test:443/x', 'a.test:443', 'a.test') | Where-Object { (Get-ServerName $_) -ne 'a.test' }
+Check 'ServerName berbentuk URL' (-not $bad -and (Get-ServerName '*.a.test') -eq '*.a.test')
+$script:st = 'Stopped'
+function Get-Service($Name) { @{ Status = $script:st } }
+function Get-Refusal($svc) { try { Assert-Running @(@{ svc = $svc }); '' } catch { "$_" } }
+Check 'service mati ditolak' ((Get-Refusal @{ service = 'Apache2.4' }) -match 'Apache2.4 tidak berjalan')
+Check 'tanpa service dilewati' ((Get-Refusal @{ service = $null }) -eq '')
+$script:st = 'Running'
+Check 'service berjalan diterima' ((Get-Refusal @{ service = 'Apache2.4' }) -eq '')
+$run = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-Txn' }, $true).Extent.Text
+Check 'pemeriksaan service sebelum file diganti' ($run.IndexOf('Assert-Running') -ge 0 -and $run.IndexOf('Assert-Running') -lt $run.IndexOf('Install-Content'))
 exit $fail
